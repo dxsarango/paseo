@@ -11,7 +11,25 @@ import type { PaseoToolResult } from "./tools/types.js";
 
 export type AgentMcpServerOptions = PaseoToolHostDependencies;
 
+/** What the agent MCP route learned about a request when it arrived. */
+export interface AgentMcpRequestOrigin {
+  /** The caller's turn on arrival, before the route waits on anything. */
+  turnId?: string | null;
+}
+
 type McpToolContext = ServerContext;
+
+/**
+ * The MCP client's own id for a tool call. Claude Code names the tool_use block; Codex sends the id
+ * of its tool call item beside its turn metadata. An unnamespaced `callId` alone is not trusted.
+ */
+function readProviderCallId(meta: Record<string, unknown> | undefined): string | undefined {
+  const toolUseId = meta?.["claudecode/toolUseId"];
+  if (typeof toolUseId === "string" && toolUseId.length > 0) return toolUseId;
+  const codexCallId = meta?.["x-codex-turn-metadata"] === undefined ? undefined : meta.callId;
+  if (typeof codexCallId === "string" && codexCallId.length > 0) return codexCallId;
+  return undefined;
+}
 
 function toMcpToolResult(result: PaseoToolResult): CallToolResult {
   const modelVisibleResult = addModelVisibleStructuredContent(result);
@@ -27,7 +45,10 @@ function toMcpToolResult(result: PaseoToolResult): CallToolResult {
   };
 }
 
-export async function createAgentMcpServer(options: AgentMcpServerOptions): Promise<McpServer> {
+export async function createAgentMcpServer(
+  options: AgentMcpServerOptions,
+  origin: AgentMcpRequestOrigin = {},
+): Promise<McpServer> {
   const catalog = await createPaseoToolCatalog(options);
   const server = new McpServer({
     name: "agent-mcp",
@@ -48,7 +69,11 @@ export async function createAgentMcpServer(options: AgentMcpServerOptions): Prom
       },
       async (args: unknown, context?: McpToolContext) =>
         toMcpToolResult(
-          await catalog.executeTool(tool.name, args, { signal: context?.mcpReq?.signal }),
+          await catalog.executeTool(tool.name, args, {
+            signal: context?.mcpReq?.signal,
+            turnId: origin.turnId,
+            providerCallId: readProviderCallId(context?.mcpReq?._meta),
+          }),
         ),
     );
   }

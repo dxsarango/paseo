@@ -7,6 +7,7 @@ import type {
   TunnelTarget,
 } from "@getpaseo/plugin/server";
 import { UsageScopeSchema, type UsageScope } from "@getpaseo/plugin/server/usage";
+import type { AgentToolCallOrigin } from "./agent-tools.js";
 import type {
   ProviderCatalogOptions,
   ProviderCatalogRefreshMode,
@@ -138,7 +139,14 @@ export const TunnelEventSchema: z.ZodType<TunnelEvent> = z.discriminatedUnion("t
 ]);
 
 export type PluginProcessRequest =
-  | { type: "tool.call"; requestId: string; agent: PluginHookAgent; name: string; input: unknown }
+  | {
+      type: "tool.call";
+      requestId: string;
+      agent: PluginHookAgent;
+      name: string;
+      input: unknown;
+      origin: AgentToolCallOrigin;
+    }
   | { type: "tool.cancel"; requestId: string }
   | { type: "tools.detach"; agentId: string }
   | {
@@ -353,6 +361,9 @@ export const PluginProcessRequestSchema: z.ZodType<PluginProcessRequest> = z.dis
           .strict(),
         name: z.string(),
         input: z.unknown(),
+        origin: z
+          .object({ turnId: z.string().nullable(), providerCallId: z.string().nullable() })
+          .strict(),
       })
       .strict(),
     z.object({ type: z.literal("tool.cancel"), requestId: z.string() }).strict(),

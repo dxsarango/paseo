@@ -209,11 +209,12 @@ export class PluginService {
     agent,
     name,
     input,
+    origin,
     signal,
   ) => {
     if (!this.runtime.isToolPluginAvailable?.(pluginId, pluginInstanceId) || !this.runtime.callTool)
       return { isError: true, text: `Plugin is not available: ${pluginId}` };
-    return this.runtime.callTool(pluginId, pluginInstanceId, agent, name, input, signal);
+    return this.runtime.callTool(pluginId, pluginInstanceId, agent, name, input, origin, signal);
   };
 
   readonly wait: PluginLifecycle["wait"] = async (name, payload) => {

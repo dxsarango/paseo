@@ -38,7 +38,12 @@ export { spawnProcess, execCommand, terminateProcess } from "./process.js";
 export type { SpawnProcessOptions } from "./process.js";
 
 export { defineAgentTool } from "./agent-tools.js";
-export type { AgentToolDefinition, AgentToolResult, AgentToolContext } from "./agent-tools.js";
+export type {
+  AgentToolCall,
+  AgentToolDefinition,
+  AgentToolResult,
+  AgentToolContext,
+} from "./agent-tools.js";
 export type {
   PluginNotifications,
   PluginNotificationSendInput,

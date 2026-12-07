@@ -429,6 +429,230 @@ test("a plugin stopping mid-call returns a tool error", async () => {
   }
 }, 60_000);
 
+const callIdentitySource = `
+import { readFile, writeFile } from "node:fs/promises";
+import { z } from "zod";
+import { defineAgentTool } from "@getpaseo/plugin/server";
+const tool = defineAgentTool({
+  name: "plugin_echo", description: "Reports the call identity it was given",
+  input: z.object({ text: z.string() }),
+  async execute(input, { agent, paseo, call }) {
+    if (input.text === "hold") {
+      await writeFile(agent.cwd + "/started", agent.id);
+      for (;;) {
+        try { await readFile(agent.cwd + "/release"); break; }
+        catch { await new Promise(resolve => setTimeout(resolve, 20)); }
+      }
+    }
+    const current = await paseo.agents.ref(agent.id).refresh();
+    return { text: JSON.stringify({ call: call ?? null, activeTurnId: current?.agent?.activeTurn?.turnId ?? null }) };
+  },
+});
+export default function contribute(server) {
+  server.addHook("agent.open.before", async ({ request }) => {
+    if (request.labels.x !== "y") return;
+    return { ...request, tools: [...request.tools, tool] };
+  });
+  return () => {};
+}
+`;
+
+function promptText(prompt: AgentPromptInput): string {
+  return typeof prompt === "string" ? prompt : JSON.stringify(prompt);
+}
+
+/** Keeps each prompt's turn open until the test releases it, or until Paseo interrupts it. */
+function heldTurns() {
+  const gates = new Map<string, () => void>();
+  return {
+    options: {
+      beforeTurnComplete: (prompt: AgentPromptInput) =>
+        new Promise<void>((resolve) => gates.set(promptText(prompt), resolve)),
+      onInterrupt: () => {
+        for (const release of gates.values()) release();
+      },
+    } satisfies TestAgentClientOptions,
+    releaseAll() {
+      for (const release of gates.values()) release();
+    },
+  };
+}
+
+function parseToolText(result: unknown): Record<string, unknown> {
+  const content = (result as { content: { text: string }[] }).content;
+  return JSON.parse(content[0].text) as Record<string, unknown>;
+}
+
+test("an agent tool call keeps the turn it arrived in when it finishes during a later turn", async () => {
+  const turns = heldTurns();
+  const h = await setup(false, callIdentitySource, undefined, turns.options);
+  try {
+    const a = await h.create({ x: "y" });
+    const manager = h.daemon.daemon.agentManager;
+    const mcp = await h.mcp();
+
+    await h.client.sendMessage(a.id, "first turn");
+    await expect.poll(() => manager.getAgent(a.id)!.activeTurnId).not.toBeNull();
+    const firstTurnId = manager.getAgent(a.id)!.activeTurnId!;
+
+    const call = mcp.callTool({
+      name: "plugin_echo",
+      arguments: { text: "hold" },
+      _meta: { "claudecode/toolUseId": "toolu_first" },
+    });
+    await expect.poll(() => readFile(path.join(h.directory, "started"), "utf8")).toBe(a.id);
+
+    await h.client.sendMessage(a.id, "second turn", { activeTurnBehavior: "interrupt" });
+    await expect
+      .poll(() => manager.getAgent(a.id)!.activeTurnId)
+      .not.toSatisfy((turnId) => turnId === null || turnId === firstTurnId);
+    const secondTurnId = manager.getAgent(a.id)!.activeTurnId!;
+
+    await writeFile(path.join(h.directory, "release"), "");
+    expect(parseToolText(await call)).toEqual({
+      call: { id: expect.any(String), turnId: firstTurnId, providerCallId: "toolu_first" },
+      activeTurnId: secondTurnId,
+    });
+  } finally {
+    turns.releaseAll();
+    await h.close();
+  }
+}, 60_000);
+
+// Once armed, the session open that a restart reruns marks that it started and waits for the gate file.
+const gatedIdentitySource = (arm: string, entered: string, gate: string) => `
+import { existsSync, writeFileSync } from "node:fs";
+import { z } from "zod";
+import { defineAgentTool } from "@getpaseo/plugin/server";
+const tool = defineAgentTool({
+  name: "plugin_echo", description: "Reports the call identity it was given",
+  input: z.object({}),
+  async execute(_input, { call }) { return { text: JSON.stringify({ call }) }; },
+});
+export default function contribute(server) {
+  server.addHook("agent.open.before", async ({ request }) => {
+    if (existsSync(${JSON.stringify(arm)}) && !existsSync(${JSON.stringify(entered)})) {
+      writeFileSync(${JSON.stringify(entered)}, "");
+      while (!existsSync(${JSON.stringify(gate)})) await new Promise((r) => setTimeout(r, 20));
+    }
+    return { ...request, tools: [...request.tools, tool] };
+  });
+  return () => {};
+}
+`;
+
+test("an agent MCP call that waits for a plugin restart keeps the turn it arrived in", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "paseo-gated-identity-"));
+  const [arm, entered, gate] = ["arm", "entered", "gate"].map((name) => path.join(directory, name));
+  const turns = heldTurns();
+  const h = await setup(false, gatedIdentitySource(arm, entered, gate), undefined, turns.options);
+  try {
+    const a = await h.create();
+    const manager = h.daemon.daemon.agentManager;
+    await h.client.sendMessage(a.id, "first turn");
+    await expect.poll(() => manager.getAgent(a.id)!.activeTurnId).not.toBeNull();
+    const firstTurnId = manager.getAgent(a.id)!.activeTurnId!;
+    const mcp = await h.mcp(a.id);
+
+    await writeFile(arm, "");
+    await h.client.reloadPlugin("tools-test");
+    const call = mcp.callTool({ name: "plugin_echo", arguments: {} });
+    await expect.poll(() => existsSync(entered)).toBe(true);
+
+    await h.client.cancelAgent(a.id);
+    await expect.poll(() => manager.getAgent(a.id)!.activeTurnId).toBeNull();
+    await writeFile(gate, "");
+    expect(parseToolText(await call)).toEqual({
+      call: { id: expect.any(String), turnId: firstTurnId, providerCallId: null },
+    });
+  } finally {
+    turns.releaseAll();
+    await writeFile(gate, "").catch(() => undefined);
+    await h.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test("an agent tool call outside a turn has no turn, and each call has its own id", async () => {
+  const h = await setup(false, callIdentitySource);
+  try {
+    await h.create({ x: "y" });
+    const mcp = await h.mcp();
+    const first = parseToolText(
+      await mcp.callTool({ name: "plugin_echo", arguments: { text: "now" } }),
+    );
+    const second = parseToolText(
+      await mcp.callTool({ name: "plugin_echo", arguments: { text: "now" } }),
+    );
+    expect(first).toEqual({
+      call: { id: expect.any(String), turnId: null, providerCallId: null },
+      activeTurnId: null,
+    });
+    expect((second.call as { id: string }).id).not.toBe((first.call as { id: string }).id);
+  } finally {
+    await h.close();
+  }
+}, 60_000);
+
+test("an agent MCP call reports the provider call id only from keys its client owns", async () => {
+  const h = await setup(false, callIdentitySource);
+  try {
+    await h.create({ x: "y" });
+    const mcp = await h.mcp();
+    async function providerCallId(meta: Record<string, unknown>) {
+      const result = await mcp.callTool({
+        name: "plugin_echo",
+        arguments: { text: "now" },
+        _meta: meta,
+      });
+      return (parseToolText(result).call as { providerCallId: string | null }).providerCallId;
+    }
+    expect(await providerCallId({ "claudecode/toolUseId": "toolu_1" })).toBe("toolu_1");
+    expect(
+      await providerCallId({
+        callId: "exec-1",
+        "x-codex-turn-metadata": { turn_id: "codex-native-turn" },
+      }),
+    ).toBe("exec-1");
+    expect(await providerCallId({ callId: "unowned" })).toBeNull();
+  } finally {
+    await h.close();
+  }
+}, 60_000);
+
+test("a native agent tool call keeps the turn it arrived in and the provider's call id", async () => {
+  const turns = heldTurns();
+  const h = await setup(true, callIdentitySource, undefined, turns.options);
+  try {
+    const a = await h.create({ x: "y" });
+    const manager = h.daemon.daemon.agentManager;
+    await h.client.sendMessage(a.id, "first turn");
+    await expect.poll(() => manager.getAgent(a.id)!.activeTurnId).not.toBeNull();
+    const firstTurnId = manager.getAgent(a.id)!.activeTurnId!;
+
+    const call = h.launches
+      .at(-1)!
+      .context!.paseoTools!.executeTool(
+        "plugin_echo",
+        { text: "hold" },
+        { providerCallId: "native-call-1" },
+      );
+    await expect.poll(() => readFile(path.join(h.directory, "started"), "utf8")).toBe(a.id);
+    await h.client.sendMessage(a.id, "second turn", { activeTurnBehavior: "interrupt" });
+    await expect
+      .poll(() => manager.getAgent(a.id)!.activeTurnId)
+      .not.toSatisfy((turnId) => turnId === null || turnId === firstTurnId);
+
+    await writeFile(path.join(h.directory, "release"), "");
+    expect(parseToolText(await call)).toMatchObject({
+      call: { id: expect.any(String), turnId: firstTurnId, providerCallId: "native-call-1" },
+    });
+  } finally {
+    turns.releaseAll();
+    await h.close();
+  }
+}, 60_000);
+
 test("history sessions ignore attached tools", async () => {
   const h = await setup(true);
   try {

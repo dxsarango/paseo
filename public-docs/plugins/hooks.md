@@ -571,6 +571,13 @@ interface AgentToolResult {
 | `agent`           | Calling agent as a `PluginHookAgent`, including `id`, `workspaceId`, `provider`, `cwd`, and `title` |
 | `paseo`           | SDK connected to this daemon                                                                        |
 | `signal`          | Abort signal for this tool call; pass it to file operations or external requests                    |
+| `call`            | This call's `id`, the `turnId` it arrived in, and the provider's `providerCallId`                   |
+
+`call.turnId` is the agent's turn when Paseo received the call, or `null` when the call arrived
+outside a turn. It stays the same when the call outlives that turn, so compare it with the agent's
+`activeTurn.turnId` before acting on behalf of the turn. `call.id` is unique to each call.
+`call.providerCallId` is the provider's own id for the call, or `null` when its transport does not
+report one.
 
 `execute` runs in the plugin process. Closures and the original Zod schema stay there; only tool
 metadata and call inputs/results cross the process boundary. Paseo validates input before calling

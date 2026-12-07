@@ -19,6 +19,8 @@ import {
 import type { McpClientTool } from "../../mcp-client-connection.js";
 
 const INTERNAL_PREFIX = "/_internal/opencode";
+// Carries OpenCode's id of the tool call from the bridge plugin.
+const TOOL_CALL_ID_HEADER = "x-paseo-tool-call-id";
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
 class OpenCodeBridgeClientError extends Error {
@@ -315,9 +317,11 @@ export class OpenCodeBridge {
     if (!binding.tools.getTool(input.toolName)) {
       throw new OpenCodeBridgeClientError(404, `Paseo tool not found: ${input.toolName}`);
     }
+    const providerCallId = input.request.headers[TOOL_CALL_ID_HEADER];
     const body = await readJsonBody(input.request);
     const result = await binding.tools.executeTool(input.toolName, body, {
       signal: abortOnDisconnect(input.response),
+      providerCallId: typeof providerCallId === "string" ? providerCallId : undefined,
     });
     sendJson(input.response, 200, addModelVisibleStructuredContent(result));
   }

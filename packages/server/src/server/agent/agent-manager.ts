@@ -1,4 +1,5 @@
 import type {
+  AgentToolCallOrigin,
   AttachedAgentTool,
   PluginSessionsRuntime,
   SessionOpenAgentFacts,
@@ -340,6 +341,7 @@ interface PluginToolCall {
   toolName: string;
   agentId: string;
   input: unknown;
+  origin: AgentToolCallOrigin;
   signal?: AbortSignal;
 }
 
@@ -1482,6 +1484,15 @@ export class AgentManager {
     return false;
   }
 
+  /**
+   * The turn a tool call reaching the agent now belongs to, stamped the way the agent's timeline items are.
+   * Read it when the call arrives: a call can outlive its turn.
+   */
+  getToolCallTurnId(agentId: string): string | null {
+    const agent = this.agents.get(agentId);
+    return agent?.activeForegroundTurnId ?? agent?.activeTurnId ?? null;
+  }
+
   getPluginTools(agentId: string): readonly AttachedAgentTool[] {
     return this.pluginSessions?.sessionTools(agentId) ?? [];
   }
@@ -1518,6 +1529,7 @@ export class AgentManager {
     toolName,
     agentId,
     input,
+    origin,
     signal,
   }: PluginToolCall): Promise<AgentToolResult> {
     const agent = this.getAgent(agentId);
@@ -1535,6 +1547,7 @@ export class AgentManager {
       describeHookAgent({ ...agent, title: record?.title ?? agent.config.title }),
       tool.name,
       input,
+      origin,
       signal,
     );
   }

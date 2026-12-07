@@ -2,10 +2,24 @@ import type { PaseoApi } from "@getpaseo/client";
 import type { z } from "zod";
 import type { PluginHookAgent } from "./lifecycle.js";
 
+/** Identifies one call of an agent tool. */
+export interface AgentToolCall {
+  /** Unique id Paseo assigned to this call. */
+  id: string;
+  /**
+   * The agent's turn when Paseo received the call, or `null` when it arrived outside a turn. It stays
+   * the same when the call outlives that turn.
+   */
+  turnId: string | null;
+  /** The provider's id for this tool call, or `null` when its transport does not report one. */
+  providerCallId: string | null;
+}
+
 export interface AgentToolContext {
   agent: PluginHookAgent;
   paseo: PaseoApi;
   signal: AbortSignal;
+  call: AgentToolCall;
 }
 
 export interface AgentToolResult {

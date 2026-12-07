@@ -18,6 +18,7 @@ import {
   type ProviderStatus,
   type ProviderStatusRequest,
 } from "@getpaseo/plugin/server/provider";
+import type { AgentToolCallOrigin } from "./agent-tools.js";
 import type {
   PluginHookEvents,
   PluginHookAgent,
@@ -1063,6 +1064,7 @@ export class PluginRuntime {
     agent: PluginHookAgent,
     name: string,
     input: unknown,
+    origin: AgentToolCallOrigin,
     signal?: AbortSignal,
   ): Promise<AgentToolResult> {
     const loaded = this.plugins.get(pluginId);
@@ -1072,7 +1074,7 @@ export class PluginRuntime {
     try {
       return (await this.request(
         loaded,
-        { type: "tool.call", requestId, agent, name, input },
+        { type: "tool.call", requestId, agent, name, input, origin },
         { signal },
       )) as AgentToolResult;
     } catch (error) {

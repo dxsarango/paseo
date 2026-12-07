@@ -767,7 +767,7 @@ export function createPluginWorker(options: {
         return true;
       }
       void agentTools
-        .call(message.requestId, message.agent, message.name, message.input, paseo)
+        .call(message.requestId, message.agent, message.name, message.input, paseo, message.origin)
         .then((output) =>
           send({
             type: "result",

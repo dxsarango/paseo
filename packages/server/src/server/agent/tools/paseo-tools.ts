@@ -1012,7 +1012,12 @@ function createToolCatalog(
       if (!tool) {
         throw new PaseoToolInputError(`Paseo tool not found: ${name}`);
       }
-      return tool.handler(await parseToolInput(tool, input), context);
+      // Read the turn before any await, so a call that outlives its turn keeps the one it arrived in.
+      const turnId =
+        context.turnId !== undefined || !options.callerAgentId
+          ? context.turnId
+          : options.agentManager.getToolCallTurnId(options.callerAgentId);
+      return tool.handler(await parseToolInput(tool, input), { ...context, turnId });
     },
   });
 

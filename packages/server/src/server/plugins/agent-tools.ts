@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type {
+  AgentToolCall,
   AgentToolDefinition,
   AgentToolResult,
   PluginHookContext,
@@ -22,6 +23,8 @@ export const agentToolMetadataSchema = z
   })
   .strict();
 export type AgentToolMetadata = z.infer<typeof agentToolMetadataSchema>;
+/** What the daemon knows about a call when it reaches it; the plugin process adds the call id. */
+export type AgentToolCallOrigin = Omit<AgentToolCall, "id">;
 export type AttachedAgentTool = AgentToolMetadata & { pluginId: string; pluginInstanceId: string };
 export type SessionOpenWireRequest = Omit<PluginSessionOpenRequest, "tools"> & {
   tools: AgentToolMetadata[];
@@ -73,6 +76,7 @@ export interface PluginSessionsRuntime {
     agent: PluginHookAgent,
     name: string,
     input: unknown,
+    origin: AgentToolCallOrigin,
     signal?: AbortSignal,
   ): Promise<AgentToolResult>;
 }
@@ -125,6 +129,7 @@ export class PluginAgentTools {
     name: string,
     input: unknown,
     paseo: PluginHookContext["paseo"],
+    origin: AgentToolCallOrigin,
   ): Promise<AgentToolResult> {
     const controller = new AbortController();
     this.calls.set(requestId, { agentId: agent.id, controller });
@@ -133,7 +138,12 @@ export class PluginAgentTools {
       if (!tool) throw new Error(`Agent tool not attached: ${name}`);
       const parsed = await tool.input.parseAsync(input);
       controller.signal.throwIfAborted();
-      const result = await tool.execute(parsed, { agent, paseo, signal: controller.signal });
+      const result = await tool.execute(parsed, {
+        agent,
+        paseo,
+        signal: controller.signal,
+        call: { id: requestId, ...origin },
+      });
       controller.signal.throwIfAborted();
       return result;
     } catch (error) {

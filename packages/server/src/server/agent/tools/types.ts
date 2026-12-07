@@ -20,6 +20,13 @@ export class PaseoToolInputError extends Error {
 export interface PaseoToolExecutionContext {
   signal?: AbortSignal;
   sendUpdate?: (update: PaseoToolResult) => void;
+  /**
+   * The caller's turn when the call reached Paseo. A transport that waits before executing sets it on
+   * arrival; otherwise the catalog reads it as the call enters.
+   */
+  turnId?: string | null;
+  /** The provider's id for this tool call, when the transport reports one. */
+  providerCallId?: string;
 }
 
 export interface PaseoToolResult {

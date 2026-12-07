@@ -45,12 +45,13 @@ export function registerPluginTools(options: {
       scope: "agent",
       permission: PLUGIN_TOOL_PERMISSION,
       inputSchema: z.fromJSONSchema(tool.inputSchema),
-      async handler(input, { signal }) {
+      async handler(input, { signal, turnId, providerCallId }) {
         const result = await agentManager.executePluginTool({
           pluginId: tool.pluginId,
           toolName: tool.name,
           agentId: callerAgentId,
           input,
+          origin: { turnId: turnId ?? null, providerCallId: providerCallId ?? null },
           signal,
         });
         return addModelVisibleStructuredContent({

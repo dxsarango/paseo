@@ -171,6 +171,7 @@ export class OmpHostToolRouter {
         ? await this.bridge.execute(request.toolName, request.arguments, entry.controller.signal)
         : ((await this.catalog?.executeTool(request.toolName, request.arguments, {
             signal: entry.controller.signal,
+            providerCallId: request.toolCallId,
             sendUpdate: (update) => {
               if (entry.canceled || entry.controller.signal.aborted) {
                 return;

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 const INTERNAL_PREFIX = "/_internal/opencode";
+const TOOL_CALL_ID_HEADER = "x-paseo-tool-call-id";
 
 export default async function paseoPlugin(input, options) {
   const request = async (pathname, init) => {
@@ -49,7 +50,10 @@ export default async function paseoPlugin(input, options) {
             `${INTERNAL_PREFIX}/sessions/${encodeURIComponent(context.sessionID)}/tools/${encodeURIComponent(definition.name)}`,
             {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                ...(context.callID ? { [TOOL_CALL_ID_HEADER]: context.callID } : {}),
+              },
               body: JSON.stringify(args),
             },
           );

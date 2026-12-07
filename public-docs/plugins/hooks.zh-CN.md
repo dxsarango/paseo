@@ -562,6 +562,11 @@ interface AgentToolResult {
 | `agent`      | 发起调用的 Agent，以 `PluginHookAgent` 表示，包括 `id`、`workspaceId`、`provider`、`cwd` 和 `title` |
 | `paseo`      | 已连接到此 daemon 的 SDK                                                                            |
 | `signal`     | 此次工具调用的中止信号；请把它传给文件操作或外部请求                                                |
+| `call`       | 此次调用的 `id`、调用到达时所在的 `turnId`，以及 Provider 的 `providerCallId`                       |
+
+`call.turnId` 是 Paseo 收到调用时 Agent 所处的轮次；调用在轮次之外到达时为 `null`。调用持续到该轮次结束之后，
+这个值也不会改变，因此在代表该轮次执行操作前，请先与 Agent 的 `activeTurn.turnId` 比较。`call.id` 对每次调用唯一。
+`call.providerCallId` 是 Provider 自己为此次调用分配的 id；传输层不提供时为 `null`。
 
 `execute` 在插件进程中运行。闭包和原始 Zod schema 保留在该进程中；只有工具元数据和调用的
 输入、结果会跨进程传递。Paseo 在调用 `execute` 前验证输入。无效输入会将 schema 问题返回给
